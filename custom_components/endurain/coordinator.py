@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable
 from dataclasses import dataclass, field
+from datetime import datetime
 import logging
 from typing import Any
 
@@ -12,6 +13,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .api import (
     EndurainAuthError,
@@ -39,6 +41,8 @@ class EndurainData:
     # Sections the credential is not allowed to read (HTTP 403), e.g.
     # "summary:week", "latest_activity", "health:steps".
     forbidden: set[str] = field(default_factory=set)
+    # When this snapshot was fetched; shown by the "Last update" sensor.
+    fetched_at: datetime | None = None
 
 
 class EndurainCoordinator(DataUpdateCoordinator[EndurainData]):
@@ -99,4 +103,5 @@ class EndurainCoordinator(DataUpdateCoordinator[EndurainData]):
             else:
                 data.latest_activity = result
 
+        data.fetched_at = dt_util.utcnow()
         return data

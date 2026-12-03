@@ -213,6 +213,9 @@
       },
       "resting_heart_rate": {
         "name": "Resting heart rate"
+      },
+      "last_update": {
+        "name": "Last update"
       }
     }
   }

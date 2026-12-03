@@ -122,3 +122,28 @@ async def test_diagnostics_redact_secrets(
     for secret in ("endurain_secret", "jane@example.com", URL):
         assert secret not in text
     assert diag["data"]["summaries"]["week"]["activity_count"] == 3
+
+
+async def test_last_update_sensor(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, api_key_entry: MockConfigEntry
+) -> None:
+    """Last update shows the last good fetch and stays available while updates fail."""
+    mock_data_endpoints(aioclient_mock)
+    await _setup(hass, api_key_entry)
+    coordinator = api_key_entry.runtime_data
+    entity_id = "sensor.jane_runner_last_update"
+
+    state = hass.states.get(entity_id)
+    assert state.attributes["device_class"] == "timestamp"
+    assert er.async_get(hass).async_get(entity_id).entity_category == "diagnostic"
+    first = state.state
+    assert first not in (STATE_UNKNOWN, "unavailable")
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{URL}/api/v1/profile", status=502)
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    assert not coordinator.last_update_success
+    assert hass.states.get("sensor.jane_runner_weight").state == "unavailable"
+    assert hass.states.get(entity_id).state == first

@@ -15,6 +15,7 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import (
     PERCENTAGE,
+    EntityCategory,
     UnitOfEnergy,
     UnitOfLength,
     UnitOfMass,
@@ -245,6 +246,7 @@ async def async_setup_entry(
         for description in SENSORS
         if description.section not in coordinator.data.forbidden
     )
+    async_add_entities([EndurainLastUpdateSensor(coordinator)])
 
 
 class EndurainSensor(EndurainEntity, SensorEntity):
@@ -285,3 +287,29 @@ class EndurainSensor(EndurainEntity, SensorEntity):
         if payload is None or self.entity_description.attributes_fn is None:
             return None
         return self.entity_description.attributes_fn(payload, self.coordinator.client.base_url)
+
+
+class EndurainLastUpdateSensor(EndurainEntity, SensorEntity):
+    """When the data was last fetched successfully.
+
+    Stays available while updates fail, so it keeps showing the time of the
+    last good update: an automation can alert when it gets too old.
+    """
+
+    _attr_translation_key = "last_update"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator: EndurainCoordinator) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, "last_update")
+
+    @property
+    def available(self) -> bool:
+        """Return True once there is data, even if the latest update failed."""
+        return self.coordinator.data is not None
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Return when the current data was fetched."""
+        return self.coordinator.data.fetched_at
