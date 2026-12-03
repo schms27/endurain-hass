@@ -67,12 +67,14 @@ The load of an activity is Banister's TRIMP: duration times an intensity, weight
 
 Because all three end up as the same kind of intensity, every sport counts on one scale. The `methods` attribute of the Fitness sensor shows how many activities used each source. The more of them have a heart rate, the closer the numbers are to reality. The values are relative units for following your own trend, not for comparing with other people.
 
-The integration reads the last six months of activities once a day and the newest ones on every update. The heart-rate limits come from the integration's options (**Configure** on the integration). Left empty, the maximum is taken from your Endurain profile or estimated from your age (208 − 0.7 × age), and the resting value from your sleep records, otherwise 190 and 60 bpm.
+**Trend.** The model also computes fitness, fatigue and form for each of the last 90 days. They are written into Home Assistant's long-term statistics, so a statistics graph shows the last three months right after installation, and they are available as the `history` attribute of the Fitness sensor (`start` date plus daily `fitness`, `fatigue` and `form` lists) for custom charts. The attribute is not stored in the database.
+
+The integration reads the last nine months of activities once a day and the newest ones on every update. The heart-rate limits come from the integration's options (**Configure** on the integration). Left empty, the maximum is taken from your Endurain profile or estimated from your age (208 − 0.7 × age), and the resting value from your sleep records, otherwise 190 and 60 bpm.
 
 ## Notes
 
 - Activity start times are sent by Endurain without a UTC offset, in the server's time zone. The integration interprets them in Home Assistant's time zone, which matches for typical setups where both run in the same place.
-- `hacs.json` declares Home Assistant 2025.2 as the minimum, based on the APIs used. Only the current release (2026.10) is actually tested.
+- `hacs.json` declares Home Assistant 2026.1 as the minimum: the statistics import uses the recorder's `mean_type` metadata. Only the current releases (2026.10 and 2026.11) are actually tested.
 
 ## Development
 

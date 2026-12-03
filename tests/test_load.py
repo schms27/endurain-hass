@@ -9,6 +9,7 @@ import pytest
 from custom_components.endurain.load import (
     FATIGUE_DAYS,
     FITNESS_DAYS,
+    HISTORY_DAYS,
     METHOD_ESTIMATE,
     METHOD_HEART_RATE,
     METHOD_RPE,
@@ -17,6 +18,7 @@ from custom_components.endurain.load import (
     activity_load,
     estimate_mets,
     estimated_max_hr,
+    fitness_series,
     fitness_state,
     intensity,
     trimp,
@@ -105,3 +107,18 @@ def test_estimated_max_hr() -> None:
     assert estimated_max_hr(None, TODAY) is None
     assert estimated_max_hr("not a date", TODAY) is None
     assert estimated_max_hr("2025-01-01", TODAY) is None
+
+
+def test_fitness_series() -> None:
+    """The series covers the last days and ends with today's state."""
+    loads = [ActivityLoad(TODAY - timedelta(days=d), 60.0, 0.6, METHOD_ESTIMATE) for d in range(0, 300, 3)]
+    series = fitness_series(loads, TODAY, days=90)
+    assert len(series) == 90
+    assert series[0].day == TODAY - timedelta(days=89)
+    assert series[-1].day == TODAY
+
+    state = fitness_state(loads, TODAY, history_days=HISTORY_DAYS + 89)
+    assert series[-1].fitness == pytest.approx(state.fitness)
+    assert series[-1].form == pytest.approx(state.form)
+    # each day has its own warm-up, so the oldest value is settled too
+    assert series[0].fitness == pytest.approx(20, abs=3)
