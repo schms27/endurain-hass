@@ -156,8 +156,13 @@ class EndurainClient:
 
     async def async_get_latest_activity(self, user_id: int) -> dict[str, Any] | None:
         """Return the most recent activity of a user, or None."""
-        activities = await self._async_get(f"/activities/user/{user_id}/page_number/1/num_records/1")
+        activities = await self.async_get_activities(user_id, page=1, num_records=1)
         return activities[0] if activities else None
+
+    async def async_get_activities(self, user_id: int, *, page: int, num_records: int) -> list[dict[str, Any]]:
+        """Return one page of a user's activities, newest first."""
+        activities = await self._async_get(f"/activities/user/{user_id}/page_number/{page}/num_records/{num_records}")
+        return activities or []
 
     async def async_get_latest_health_record(self, kind: str) -> dict[str, Any] | None:
         """Return the newest ``steps``, ``weight`` or ``sleep`` record, or None."""

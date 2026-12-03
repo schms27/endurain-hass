@@ -55,7 +55,33 @@ def _section_payload(data: EndurainData, section: str) -> Payload | None:
         return data.summaries.get(name)
     if kind == "health":
         return data.health.get(name)
+    if kind == "load":
+        if data.load is None or data.hr_profile is None:
+            return None
+        return {"state": data.load, "hr_profile": data.hr_profile}
     return data.latest_activity
+
+
+def _load_attributes(payload: Payload, _base_url: str) -> dict[str, Any]:
+    state, hr_profile = payload["state"], payload["hr_profile"]
+    return {
+        "activities": state.activities,
+        "methods": state.methods,
+        "max_heart_rate": hr_profile.max_hr,
+        "resting_heart_rate": hr_profile.resting_hr,
+    }
+
+
+def _load_description(key: str, attribute: str, **kwargs: Any) -> EndurainSensorEntityDescription:
+    return EndurainSensorEntityDescription(
+        key=key,
+        translation_key=key,
+        section="load",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        value_fn=lambda p: round(getattr(p["state"], attribute), 2),
+        **kwargs,
+    )
 
 
 def _summary_descriptions(period: str) -> tuple[EndurainSensorEntityDescription, ...]:
@@ -131,6 +157,11 @@ def _latest_activity_attributes(activity: Payload, base_url: str) -> dict[str, A
 
 SENSORS: tuple[EndurainSensorEntityDescription, ...] = (
     *(description for period in SUMMARY_PERIODS for description in _summary_descriptions(period)),
+    # Training load (see load.py): relative units for one athlete's trend
+    _load_description("fitness", "fitness", attributes_fn=_load_attributes),
+    _load_description("fatigue", "fatigue"),
+    _load_description("form", "form"),
+    _load_description("load_7_days", "load_7_days"),
     EndurainSensorEntityDescription(
         key="latest_activity",
         translation_key="latest_activity",

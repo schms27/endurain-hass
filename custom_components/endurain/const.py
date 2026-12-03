@@ -8,6 +8,9 @@ DOMAIN: Final = "endurain"
 CONF_AUTH_TYPE: Final = "auth_type"
 CONF_REFRESH_TOKEN: Final = "refresh_token"
 CONF_MFA_CODE: Final = "mfa_code"
+# Options: heart-rate limits for the training load (empty = from Endurain or estimated)
+CONF_MAX_HEART_RATE: Final = "max_heart_rate"
+CONF_RESTING_HEART_RATE: Final = "resting_heart_rate"
 
 AUTH_TYPE_API_KEY: Final = "api_key"
 AUTH_TYPE_PASSWORD: Final = "password"

@@ -12,6 +12,8 @@ A [Home Assistant](https://www.home-assistant.io/) custom integration that pulls
   - This week / month / year / lifetime: distance, moving time, number of activities (elevation gain and calories available, disabled by default)
   - Latest activity: name (with type, start time, distance, duration, link as attributes), start time, distance, duration
   - Health: steps, weight, sleep duration, sleep score, resting heart rate (BMI and body fat disabled by default)
+  - Training load across all sports: fitness, fatigue, form and the load of the last 7 days (see [Training load](#training-load))
+  - Last update: when the data was last fetched successfully (diagnostic)
 - An `event` entity firing `new_activity` when a new workout shows up, for automations such as "congratulate me after a run".
 - Values are reported in metric units, so Home Assistant converts them to your unit system.
 - Diagnostics with secrets and personal data redacted.
@@ -52,6 +54,20 @@ Sensors whose scope is missing are simply not created.
 ### Username and password
 
 Enter your Endurain credentials (and your two-factor code if enabled). If your server sets `SESSION_IDLE_TIMEOUT_ENABLED=true`, sessions end after `SESSION_ABSOLUTE_TIMEOUT_HOURS` and Home Assistant will ask you to sign in again; use an API key in that case.
+
+## Training load
+
+Fitness, fatigue and form follow the impulse-response model (Banister): every activity gets a load, fitness is the 42-day and fatigue the 7-day exponentially weighted average of the daily load, and form is fitness minus fatigue. Positive form means rested, negative means you are carrying fatigue.
+
+The load of an activity is Banister's TRIMP: duration times an intensity, weighted so hard minutes count more. The intensity is a fraction of the heart-rate reserve and comes from the first of these the activity has:
+
+1. **Average heart rate**, with your maximum and resting heart rate.
+2. **Perceived exertion (RPE)**, if you entered one in Endurain.
+3. **An estimate** from the sport and, for rides, runs and walks, the average speed, using the METs of the Compendium of Physical Activities.
+
+Because all three end up as the same kind of intensity, every sport counts on one scale. The `methods` attribute of the Fitness sensor shows how many activities used each source. The more of them have a heart rate, the closer the numbers are to reality. The values are relative units for following your own trend, not for comparing with other people.
+
+The integration reads the last six months of activities once a day and the newest ones on every update. The heart-rate limits come from the integration's options (**Configure** on the integration). Left empty, the maximum is taken from your Endurain profile or estimated from your age (208 − 0.7 × age), and the resting value from your sleep records, otherwise 190 and 60 bpm.
 
 ## Notes
 
