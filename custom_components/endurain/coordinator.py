@@ -27,10 +27,14 @@ from .load import (
     DEFAULT_MAX_HR,
     DEFAULT_RESTING_HR,
     HISTORY_DAYS,
+    TREND_DAYS,
+    ActivityLoad,
+    DayState,
     FitnessState,
     HeartRateProfile,
     activity_load,
     estimated_max_hr,
+    fitness_series,
     fitness_state,
 )
 
@@ -63,6 +67,8 @@ class EndurainData:
     # Training load over the activity history, and the heart-rate limits used.
     load: FitnessState | None = None
     hr_profile: HeartRateProfile | None = None
+    # Daily fitness, fatigue and form for the last TREND_DAYS days, oldest first.
+    trend: list[DayState] = field(default_factory=list)
 
 
 class EndurainCoordinator(DataUpdateCoordinator[EndurainData]):
@@ -130,7 +136,11 @@ class EndurainCoordinator(DataUpdateCoordinator[EndurainData]):
 
         if "load" not in data.forbidden:
             data.hr_profile = self._hr_profile(data)
-            data.load = self._fitness_state(data.hr_profile)
+            loads = self._activity_loads(data.hr_profile)
+            today = dt_util.now().date()
+            # Same window as the trend, so today's values equal its last day.
+            data.load = fitness_state(loads, today, history_days=HISTORY_DAYS + TREND_DAYS - 1)
+            data.trend = fitness_series(loads, today)
 
         data.fetched_at = dt_util.utcnow()
         return data
@@ -145,7 +155,8 @@ class EndurainCoordinator(DataUpdateCoordinator[EndurainData]):
 
         # Once a day, and at startup, fetch the whole window again so that
         # deleted and edited activities drop out of the cache.
-        cutoff = today - timedelta(days=HISTORY_DAYS + 1)
+        # The trend's oldest day needs its own warm-up of HISTORY_DAYS.
+        cutoff = today - timedelta(days=HISTORY_DAYS + TREND_DAYS + 1)
         activities: dict[int, dict[str, Any]] = {}
         for page in range(1, HISTORY_MAX_PAGES + 1):
             batch = await self.client.async_get_activities(user_id, page=page, num_records=HISTORY_PAGE_SIZE)
@@ -172,8 +183,8 @@ class EndurainCoordinator(DataUpdateCoordinator[EndurainData]):
         resting_hr = options.get(CONF_RESTING_HEART_RATE) or sleep.get("resting_heart_rate") or DEFAULT_RESTING_HR
         return HeartRateProfile(max_hr=int(max_hr), resting_hr=int(resting_hr), gender=profile.get("gender"))
 
-    def _fitness_state(self, hr_profile: HeartRateProfile) -> FitnessState:
-        """Run the load model over the cached activities."""
+    def _activity_loads(self, hr_profile: HeartRateProfile) -> list[ActivityLoad]:
+        """Return the load of every cached activity."""
         loads = []
         for activity in self._activities.values():
             start = parse_timestamp(activity.get("start_time"))
@@ -182,4 +193,4 @@ class EndurainCoordinator(DataUpdateCoordinator[EndurainData]):
             load = activity_load(activity, hr_profile, dt_util.as_local(start).date())
             if load is not None:
                 loads.append(load)
-        return fitness_state(loads, dt_util.now().date())
+        return loads

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -12,7 +13,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 from custom_components.endurain.const import CONF_MAX_HEART_RATE, CONF_RESTING_HEART_RATE
-from custom_components.endurain.load import FATIGUE_DAYS, FITNESS_DAYS, METHOD_HEART_RATE, trimp
+from custom_components.endurain.load import FATIGUE_DAYS, FITNESS_DAYS, METHOD_HEART_RATE, TREND_DAYS, trimp
 
 from .conftest import ACTIVITY, USER_ID, mock_data_endpoints
 
@@ -102,3 +103,18 @@ async def test_load_skipped_without_activity_access(
 
     assert hass.states.get("sensor.jane_runner_fitness") is None
     assert hass.states.get("sensor.jane_runner_this_week_distance") is not None
+
+
+async def test_history_attribute(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, api_key_entry: MockConfigEntry
+) -> None:
+    """The Fitness sensor carries 90 daily values, ending with today's."""
+    mock_data_endpoints(aioclient_mock, activity=_today_ride())
+    await _setup(hass, api_key_entry)
+
+    fitness = hass.states.get("sensor.jane_runner_fitness")
+    history = fitness.attributes["history"]
+    assert len(history["fitness"]) == len(history["fatigue"]) == len(history["form"]) == TREND_DAYS
+    assert history["start"] == (dt_util.now().date() - timedelta(days=TREND_DAYS - 1)).isoformat()
+    assert history["fitness"][-1] == pytest.approx(float(fitness.state), abs=0.1)
+    assert history["fitness"][0] == 0

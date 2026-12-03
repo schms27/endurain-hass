@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, time
+import logging
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -21,9 +22,10 @@ from homeassistant.const import (
     UnitOfMass,
     UnitOfTime,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
+from homeassistant.util import dt as dt_util
 
 from .const import SUMMARY_PERIODS
 from .coordinator import EndurainConfigEntry, EndurainCoordinator, EndurainData
@@ -31,6 +33,8 @@ from .entity import EndurainEntity
 from .helpers import activity_type_name, activity_url, parse_timestamp
 
 PARALLEL_UPDATES = 0
+
+_LOGGER = logging.getLogger(__name__)
 
 type Payload = dict[str, Any]
 
@@ -47,6 +51,8 @@ class EndurainSensorEntityDescription(SensorEntityDescription):
     section: str
     value_fn: Callable[[Payload], StateType | datetime]
     attributes_fn: Callable[[Payload, str], dict[str, Any]] | None = None
+    # Field of load.DayState whose daily history goes into long-term statistics.
+    trend_field: str | None = None
 
 
 def _section_payload(data: EndurainData, section: str) -> Payload | None:
@@ -58,18 +64,28 @@ def _section_payload(data: EndurainData, section: str) -> Payload | None:
     if kind == "load":
         if data.load is None or data.hr_profile is None:
             return None
-        return {"state": data.load, "hr_profile": data.hr_profile}
+        return {"state": data.load, "hr_profile": data.hr_profile, "trend": data.trend}
     return data.latest_activity
 
 
 def _load_attributes(payload: Payload, _base_url: str) -> dict[str, Any]:
-    state, hr_profile = payload["state"], payload["hr_profile"]
-    return {
+    state, hr_profile, trend = payload["state"], payload["hr_profile"], payload["trend"]
+    attributes: dict[str, Any] = {
         "activities": state.activities,
         "methods": state.methods,
         "max_heart_rate": hr_profile.max_hr,
         "resting_heart_rate": hr_profile.resting_hr,
     }
+    if trend:
+        # Daily values, oldest first, for charts (e.g. a sparkline on a
+        # dashboard). Not written to the database, see _unrecorded_attributes.
+        attributes["history"] = {
+            "start": trend[0].day.isoformat(),
+            "fitness": [round(d.fitness, 1) for d in trend],
+            "fatigue": [round(d.fatigue, 1) for d in trend],
+            "form": [round(d.form, 1) for d in trend],
+        }
+    return attributes
 
 
 def _load_description(key: str, attribute: str, **kwargs: Any) -> EndurainSensorEntityDescription:
@@ -80,6 +96,7 @@ def _load_description(key: str, attribute: str, **kwargs: Any) -> EndurainSensor
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=1,
         value_fn=lambda p: round(getattr(p["state"], attribute), 2),
+        trend_field=attribute if attribute in ("fitness", "fatigue", "form") else None,
         **kwargs,
     )
 
@@ -284,6 +301,10 @@ class EndurainSensor(EndurainEntity, SensorEntity):
     """A sensor reading one value from the coordinator data."""
 
     entity_description: EndurainSensorEntityDescription
+    # The daily history of the training load is for charts, not for the
+    # database: it changes with every update and would bloat the recorder.
+    _unrecorded_attributes = frozenset({"history"})
+    _statistics_imported_through: date | None = None
 
     def __init__(
         self,
@@ -297,6 +318,63 @@ class EndurainSensor(EndurainEntity, SensorEntity):
     @property
     def _payload(self) -> Payload | None:
         return _section_payload(self.coordinator.data, self.entity_description.section)
+
+    async def async_added_to_hass(self) -> None:
+        """Import the history into long-term statistics once the entity exists."""
+        await super().async_added_to_hass()
+        self._async_import_trend_statistics()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._async_import_trend_statistics()
+        super()._handle_coordinator_update()
+
+    @callback
+    def _async_import_trend_statistics(self) -> None:
+        """Write the computed daily values of past days into the statistics.
+
+        Home Assistant only records a sensor from the moment it exists. The
+        load model can compute earlier days from the activity history, so
+        statistics graphs show months of trend right away. One value per day,
+        in the day's last hour; today is left to the recorder. Runs once a
+        day; rows already there are overwritten with the same values.
+        """
+        field_name = self.entity_description.trend_field
+        trend = self.coordinator.data.trend
+        if field_name is None or not trend or self.entity_id is None or "recorder" not in self.hass.config.components:
+            return
+        today = dt_util.now().date()
+        if self._statistics_imported_through == today:
+            return
+
+        # Imported lazily: the recorder is optional for this integration.
+        from homeassistant.components.recorder.models import (
+            StatisticData,
+            StatisticMeanType,
+            StatisticMetaData,
+        )
+        from homeassistant.components.recorder.statistics import async_import_statistics
+
+        rows = []
+        for day_state in trend:
+            if day_state.day >= today:
+                continue
+            value = round(getattr(day_state, field_name), 2)
+            last_hour = dt_util.as_utc(datetime.combine(day_state.day, time(23), dt_util.get_default_time_zone()))
+            rows.append(StatisticData(start=last_hour, mean=value, min=value, max=value))
+        if rows:
+            metadata = StatisticMetaData(
+                mean_type=StatisticMeanType.ARITHMETIC,
+                has_sum=False,
+                name=None,
+                source="recorder",
+                statistic_id=self.entity_id,
+                unit_class=None,
+                unit_of_measurement=None,
+            )
+            async_import_statistics(self.hass, metadata, rows)
+            _LOGGER.debug("Imported %d days of %s into statistics", len(rows), self.entity_id)
+        self._statistics_imported_through = today
 
     @property
     def available(self) -> bool:

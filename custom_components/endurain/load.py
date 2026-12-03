@@ -31,6 +31,8 @@ FITNESS_DAYS = 42
 FATIGUE_DAYS = 7
 # Days of history needed before fitness is meaningful (four time constants).
 HISTORY_DAYS = 4 * FITNESS_DAYS
+# Days of daily values kept for trend charts.
+TREND_DAYS = 90
 
 METHOD_HEART_RATE = "heart_rate"
 METHOD_RPE = "rpe"
@@ -228,6 +230,47 @@ def fitness_state(loads: Iterable[ActivityLoad], today: date, history_days: int 
         activities=len(loads),
         methods=methods,
     )
+
+
+@dataclass(frozen=True)
+class DayState:
+    """Fitness, fatigue and form at the end of one day."""
+
+    day: date
+    fitness: float
+    fatigue: float
+    form: float
+
+
+def fitness_series(
+    loads: Iterable[ActivityLoad],
+    today: date,
+    days: int = TREND_DAYS,
+    history_days: int = HISTORY_DAYS,
+) -> list[DayState]:
+    """Return the model's values for each of the last ``days`` days.
+
+    Every day gets ``history_days`` of warm-up before it, so the oldest value
+    of the series is as settled as today's.
+    """
+    first = today - timedelta(days=days - 1)
+    start = first - timedelta(days=history_days)
+    daily: dict[date, float] = {}
+    for item in loads:
+        if start <= item.day <= today:
+            daily[item.day] = daily.get(item.day, 0.0) + item.load
+
+    series: list[DayState] = []
+    fitness = fatigue = 0.0
+    day = start
+    while day <= today:
+        load = daily.get(day, 0.0)
+        fitness += (load - fitness) / FITNESS_DAYS
+        fatigue += (load - fatigue) / FATIGUE_DAYS
+        if day >= first:
+            series.append(DayState(day=day, fitness=fitness, fatigue=fatigue, form=fitness - fatigue))
+        day += timedelta(days=1)
+    return series
 
 
 def estimated_max_hr(birthdate: str | None, today: date) -> int | None:
