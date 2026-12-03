@@ -38,7 +38,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: EndurainConfigEntry) -> 
     entry.runtime_data = coordinator
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
     return True
+
+
+async def _async_entry_updated(hass: HomeAssistant, entry: EndurainConfigEntry) -> None:
+    """Recalculate the training load when the heart-rate options change.
+
+    The listener also fires when a rotated refresh token is stored, so only
+    act on a real options change.
+    """
+    coordinator = entry.runtime_data
+    if dict(entry.options) != coordinator.applied_options:
+        await coordinator.async_request_refresh()
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: EndurainConfigEntry) -> bool:

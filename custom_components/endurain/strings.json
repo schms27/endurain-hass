@@ -216,6 +216,30 @@
       },
       "last_update": {
         "name": "Last update"
+      },
+      "fitness": {
+        "name": "Fitness"
+      },
+      "fatigue": {
+        "name": "Fatigue"
+      },
+      "form": {
+        "name": "Form"
+      },
+      "load_7_days": {
+        "name": "Training load 7 days"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Training load",
+        "description": "Heart-rate limits for the training load (fitness, fatigue, form). Leave empty to use the maximum from your Endurain profile or your age, and the resting value from your sleep records or 60 bpm.",
+        "data": {
+          "max_heart_rate": "Maximum heart rate",
+          "resting_heart_rate": "Resting heart rate"
+        }
       }
     }
   }

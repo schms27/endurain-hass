@@ -81,10 +81,11 @@ def mock_data_endpoints(
     register("/activities_summaries/month", summary(110000, 40000, 12))
     register("/activities_summaries/year", summary(950000, 350000, 101))
     register("/activities_summaries/lifetime", summary(4200000, 1500000, 480))
-    register(
-        f"/activities/user/{USER_ID}/page_number/1/num_records/1",
-        [activity] if activity else [],
-    )
+    for num_records in (1, 20, 50):  # latest activity, recent page, history page
+        register(
+            f"/activities/user/{USER_ID}/page_number/1/num_records/{num_records}",
+            [activity] if activity else [],
+        )
     register(
         "/health/steps",
         {"total": 1, "num_records": 1, "page_number": 1, "records": [{"date": "2026-10-12", "steps": 11234}]},

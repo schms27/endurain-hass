@@ -6,7 +6,7 @@ from collections.abc import Mapping
 import logging
 from typing import Any
 
-from homeassistant.config_entries import SOURCE_REAUTH, ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.const import (
     CONF_API_KEY,
     CONF_PASSWORD,
@@ -14,8 +14,12 @@ from homeassistant.const import (
     CONF_USERNAME,
     CONF_VERIFY_SSL,
 )
+from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -36,8 +40,10 @@ from .const import (
     AUTH_TYPE_API_KEY,
     AUTH_TYPE_PASSWORD,
     CONF_AUTH_TYPE,
+    CONF_MAX_HEART_RATE,
     CONF_MFA_CODE,
     CONF_REFRESH_TOKEN,
+    CONF_RESTING_HEART_RATE,
     DOMAIN,
 )
 
@@ -68,6 +74,12 @@ class EndurainConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Endurain."""
 
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> EndurainOptionsFlow:
+        """Return the options flow."""
+        return EndurainOptionsFlow()
 
     def __init__(self) -> None:
         """Initialize the flow."""
@@ -220,3 +232,38 @@ class EndurainConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is None:
             return self.async_show_form(step_id="reauth_confirm", description_placeholders={"url": self._url})
         return await self.async_step_auth_method()
+
+
+def _heart_rate_selector() -> NumberSelector:
+    return NumberSelector(
+        NumberSelectorConfig(min=30, max=250, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="bpm")
+    )
+
+
+class EndurainOptionsFlow(OptionsFlow):
+    """Heart-rate limits for the training load.
+
+    Left empty, the maximum comes from the Endurain profile or the age, and the
+    resting value from Endurain's sleep records or a default.
+    """
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Ask for the maximum and resting heart rate."""
+        if user_input is not None:
+            return self.async_create_entry(
+                data={key: int(value) for key, value in user_input.items() if value not in (None, "")}
+            )
+        options = self.config_entry.options
+        schema = vol.Schema(
+            {
+                vol.Optional(
+                    CONF_MAX_HEART_RATE,
+                    description={"suggested_value": options.get(CONF_MAX_HEART_RATE)},
+                ): _heart_rate_selector(),
+                vol.Optional(
+                    CONF_RESTING_HEART_RATE,
+                    description={"suggested_value": options.get(CONF_RESTING_HEART_RATE)},
+                ): _heart_rate_selector(),
+            }
+        )
+        return self.async_show_form(step_id="init", data_schema=schema)
